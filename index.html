@@ -1465,5 +1465,84 @@ saveAll = () => {
   };
 })();
 </script>
+<style id="v10css">
+#lang-screen .lang-btns{width:220px!important;max-width:70vw;margin:0 auto}
+#lang-screen .lang-btn{width:100%!important;min-height:0!important;padding:11px 18px!important}
+#lang-screen .lang-btn::before{left:5%!important;right:5%!important;top:3px!important;height:46%!important;background:linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,.02))!important}
+</style>
+<script id="v10fix">
+// 1) Açıklamalar seçilen dilde
+const SUB_DICT = {
+  'Poşe Yumurtalı':{en:'With poached egg',ru:'С яйцом пашот'},
+  'Labneli':{en:'With labneh cream cheese',ru:'С сыром лабне'},
+  'Karabuğday veya Püre':{en:'Buckwheat or mashed potatoes',ru:'Гречка или пюре'}
+};
+function subText(i) {
+  if (!i.sub || lang==='tr') return i.sub || '';
+  return (lang==='en' ? i.subEn : i.subRu) || (SUB_DICT[plain(i.sub)]||{})[lang] || i.sub;
+}
+(() => {
+  renderCatGrid = (orig => function () {
+    const saved = [];
+    Object.values(menuData).forEach(a => a.forEach(i => { if (i.sub) { saved.push([i, i.sub]); i.sub = subText(i); } }));
+    try { orig(); } finally { saved.forEach(([i, s]) => i.sub = s); }
+  })(renderCatGrid);
+
+  const form = itemForm;
+  itemForm = it => form(it).replace(/(<label[^>]*>[^<]*<input id="f-sub"[\s\S]*?<\/label>)/, m => m
+    + field('f-sub-en','Açıklama İngilizce', it ? it.subEn || (SUB_DICT[plain(it.sub||'')]||{}).en : '')
+    + field('f-sub-ru','Açıklama Rusça', it ? it.subRu || (SUB_DICT[plain(it.sub||'')]||{}).ru : ''));
+  const save = saveItem;
+  saveItem = () => {
+    if (!document.getElementById('f-sub-en')) return save();
+    const en = clean(val('f-sub-en')), ru = clean(val('f-sub-ru')), id = editId, n = Object.values(menuData).flat().length;
+    save();
+    const all = Object.values(menuData).flat();
+    const it = id ? all.find(i => i.id===id) : (all.length > n ? all.filter(i => i.id[0]==='x').sort((a,b) => b.id.localeCompare(a.id))[0] : null);
+    if (it && editId!==id || it && !id) { it.subEn = en; it.subRu = ru; persist(); }
+  };
+})();
+
+// 2) Ayar butonu: bir kez giriş yapılan cihazda hep görünür (müşteride görünmez)
+(() => {
+  const key = STORE_KEY+'_owner';
+  try { if (localStorage.getItem(key)) document.body.classList.add('is-admin'); } catch(e) {}
+  const login = doLogin;
+  doLogin = () => { login(); if (adminLogged) { document.body.classList.add('is-admin'); try { localStorage.setItem(key,'1'); } catch(e) {} } };
+})();
+
+// 3) Fotoğraflar: tarayıcının küçük hafızası yerine geniş hafızaya (IndexedDB) kaydet
+(() => {
+  const idb = (mode, fn) => new Promise((ok, no) => {
+    const o = indexedDB.open('crepe_menu', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('kv');
+    o.onerror = () => no(o.error);
+    o.onsuccess = () => {
+      const t = o.result.transaction('kv', mode), r = fn(t.objectStore('kv'));
+      t.oncomplete = () => { o.result.close(); ok(r.result); };
+      t.onerror = t.onabort = () => { o.result.close(); no(t.error); };
+    };
+  });
+  const compress = compressImg;
+  compressImg = (url, w, h, q, cb) => compress(url, Math.min(w, pendingImgType==='item'?480:w), Math.min(h, pendingImgType==='item'?480:h), q, cb);
+
+  const local = persist;
+  persist = () => {
+    const theme = {};
+    ['--primary','--bg','--card-bg','--text','--font-main','--font-display'].forEach(k => {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(k).trim(); if (v) theme[k] = v;
+    });
+    const data = JSON.stringify({...snapshot(), pass:PASS, theme, themeVer:3, base:(window.PUBLISHED||{}).v||0});
+    idb('readwrite', s => s.put(data, STORE_KEY)).catch(() => alert('⚠️ Kaydedilemedi, hafıza dolu.'));
+    try { local(); } catch(e) { try { localStorage.removeItem(STORE_KEY); } catch(x) {} }
+  };
+  idb('readonly', s => s.get(STORE_KEY)).then(raw => {
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (window.PUBLISHED && (d.base||0) < window.PUBLISHED.v) return;
+    applyData(d); applyBizInfo(); if (lang) renderAll(); if (adminLogged) { renderAdminCatTabs(); renderAdminItems(); }
+  }).catch(() => {});
+})();
+</script>
 </body>
 </html>
